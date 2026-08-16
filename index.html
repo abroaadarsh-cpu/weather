@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Weather</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+  min-height: 100vh;
+  padding: 20px;
+  color: #1a1a1a;
+}
+
+.container { max-width: 480px; margin: 0 auto; }
+
+h1 {
+  color: #fff;
+  text-align: center;
+  font-size: 28px;
+  text-shadow: 0 2px 8px rgba(0,0,0,0.15);
+}
+
+.subtitle {
+  color: #fff;
+  text-align: center;
+  opacity: 0.9;
+  margin-bottom: 20px;
+  font-size: 14px;
+}
+
+.search-bar { display: flex; gap: 8px; margin-bottom: 12px; }
+
+#cityInput {
+  flex: 1;
+  padding: 14px;
+  border: none;
+  border-radius: 10px;
+  font-size: 16px;
+  outline: none;
+}
+
+#searchBtn, #notifyBtn {
+  padding: 14px 18px;
+  border: none;
+  border-radius: 10px;
+  background: #ff6b6b;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#searchBtn:hover, #notifyBtn:hover { background: #ee5a5a; }
+
+.notify-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+
+#notifyBtn { background: rgba(255,255,255,0.25); width: 100%; }
+
+#notifyStatus { color: #fff; font-size: 13px; }
+
+.hidden { display: none !important; }
+
+#loading { color: #fff; text-align: center; padding: 20px; }
+
+.error {
+  background: #fff3f3;
+  color: #c0392b;
+  padding: 14px;
+  border-radius: 10px;
+  margin-bottom: 16px;
+}
+
+.weather-card {
+  background: #fff;
+  border-radius: 18px;
+  padding: 24px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+}
+
+.location { font-size: 18px; font-weight: 600; color: #555; }
+
+.main-temp {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 56px;
+  font-weight: 700;
+  margin: 8px 0;
+}
+
+#tempIcon { font-size: 48px; }
+
+.condition { font-size: 16px; color: #777; margin-bottom: 16px; }
+
+.details {
+  display: flex;
+  justify-content: space-between;
+  background: #f5f7fa;
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 13px;
+  color: #555;
+  margin-bottom: 20px;
+}
+
+.advice-section h3, .tomorrow h3 {
+  font-size: 14px;
+  color: #333;
+  margin-bottom: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.advice-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #eef7ff;
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+
+.advice-item .icon { font-size: 22px; }
+
+.tomorrow {
+  margin-top: 16px;
+  background: #fff9ec;
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.checked-at { text-align: right; font-size: 11px; color: #aaa; margin-top: 16px; }
+</style>
+</head>
+<body>
+  <div class="container">
+    <h1>🌦️ Smart Weather</h1>
+    <p class="subtitle">Weather + what to actually do about it</p>
+
+    <div class="search-bar">
+      <input type="text" id="cityInput" placeholder="Enter city name..." autofocus>
+      <button id="searchBtn">Search</button>
+    </div>
+
+    <div class="notify-bar">
+      <button id="notifyBtn">🔔 Enable daily notifications</button>
+      <span id="notifyStatus"></span>
+    </div>
+
+    <div id="loading" class="hidden">Loading...</div>
+    <div id="errorBox" class="error hidden"></div>
+
+    <div id="weatherCard" class="weather-card hidden">
+      <div class="location" id="locationName"></div>
+      <div class="main-temp">
+        <span id="tempIcon"></span>
+        <span id="tempValue"></span>
+      </div>
+      <div class="condition" id="conditionText"></div>
+      <div class="details">
+        <div>Feels like: <span id="feelsLike"></span></div>
+        <div>Humidity: <span id="humidity"></span></div>
+        <div>Wind: <span id="wind"></span></div>
+      </div>
+
+      <div class="advice-section" id="adviceSection">
+        <h3>What to do</h3>
+        <div id="adviceList"></div>
+      </div>
+
+      <div class="tomorrow" id="tomorrowSection">
+        <h3>Tomorrow</h3>
+        <div id="tomorrowText"></div>
+      </div>
+
+      <div class="checked-at" id="checkedAt"></div>
+    </div>
+  </div>
+
+<script>
+const GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search";
+const WEATHER_URL = "https://api.open-meteo.com/v1/forecast";
+
+const WEATHER_CODE_MAP = {
+  0: ["Clear sky", "☀️"], 1: ["Mainly clear", "🌤️"], 2: ["Partly cloudy", "⛅"], 3: ["Overcast", "☁️"],
+  45: ["Fog", "🌫️"], 48: ["Fog", "🌫️"],
+  51: ["Light drizzle", "🌦️"], 53: ["Drizzle", "🌦️"], 55: ["Heavy drizzle", "🌧️"],
+  61: ["Light rain", "🌧️"], 63: ["Rain", "🌧️"], 65: ["Heavy rain", "🌧️"],
+  71: ["Light snow", "🌨️"], 73: ["Snow", "🌨️"], 75: ["Heavy snow", "❄️"],
+  80: ["Rain showers", "🌦️"], 81: ["Rain showers", "🌧️"], 82: ["Violent showers", "⛈️"],
+  95: ["Thunderstorm", "⛈️"], 96: ["Thunderstorm w/ hail", "⛈️"], 99: ["Thunderstorm w/ hail", "⛈️"],
+};
+
+function describeCode(code) {
+  return WEATHER_CODE_MAP[code] || ["Unknown", "❓"];
+}
+
+function buildAdvice(current, daily) {
+  const feelsLike = current.apparent_temperature;
+  const tomorrowRainChance = daily.precipitation_probability_max[1] ?? 0;
+  const advice = [];
+
+  if (feelsLike <= 10) {
+    advice.push({ icon: "🧥", text: "It's cold — wear a sweater or jacket." });
+  } else if (feelsLike <= 18) {
+    advice.push({ icon: "🧣", text: "A bit chilly — a light sweater is a good idea." });
+  } else if (feelsLike >= 32) {
+    advice.push({ icon: "🥵", text: "It's hot — stay hydrated and avoid the midday sun." });
+  } else if (feelsLike >= 26) {
+    advice.push({ icon: "☀️", text: "Warm out — light clothing recommended." });
+  } else {
+    advice.push({ icon: "😊", text: "Comfortable weather — dress normally." });
+  }
+
+  if (current.precipitation > 0) {
+    advice.push({ icon: "☔", text: "It's raining right now — carry an umbrella." });
+  }
+
+  if (tomorrowRainChance >= 60) {
+    advice.push({ icon: "🌧️", text: `Tomorrow looks rainy (${tomorrowRainChance}% chance) — better to stay home or carry an umbrella.` });
+  } else if (tomorrowRainChance >= 30) {
+    advice.push({ icon: "🌦️", text: `There's a moderate chance of rain tomorrow (${tomorrowRainChance}%) — keep an umbrella handy.` });
+  }
+
+  return {
+    advice,
+    tomorrowMax: daily.temperature_2m_max[1] ?? null,
+    tomorrowMin: daily.temperature_2m_min[1] ?? null,
+    tomorrowRainChance,
+  };
+}
+
+async function geocodeCity(cityName) {
+  const url = `${GEOCODE_URL}?name=${encodeURIComponent(cityName)}&count=1`;
+  const res = await fetch(url);
+  const data = await res.json();
+  if (!data.results || data.results.length === 0) return null;
+  const place = data.results[0];
+  return { lat: place.latitude, lon: place.longitude, name: place.name, country: place.country || "" };
+}
+
+async function getWeather(lat, lon) {
+  const params = new URLSearchParams({
+    latitude: lat,
+    longitude: lon,
+    current: "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m",
+    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+    timezone: "auto",
+    forecast_days: 2,
+  });
+  const res = await fetch(`${WEATHER_URL}?${params}`);
+  return res.json();
+}
+
+// ---------- UI wiring ----------
+
+const cityInput = document.getElementById('cityInput');
+const searchBtn = document.getElementById('searchBtn');
+const notifyBtn = document.getElementById('notifyBtn');
+const notifyStatus = document.getElementById('notifyStatus');
+const loading = document.getElementById('loading');
+const errorBox = document.getElementById('errorBox');
+const weatherCard = document.getElementById('weatherCard');
+
+const LAST_CITY_KEY = 'smartweather_last_city';
+const NOTIFY_CITY_KEY = 'smartweather_notify_city';
+
+function showError(msg) {
+  errorBox.textContent = msg;
+  errorBox.classList.remove('hidden');
+}
+function hideError() { errorBox.classList.add('hidden'); }
+
+async function fetchAndRenderWeather(city) {
+  hideError();
+  weatherCard.classList.add('hidden');
+  loading.classList.remove('hidden');
+
+  try {
+    const location = await geocodeCity(city);
+    if (!location) {
+      showError(`Could not find a city called '${city}'.`);
+      return null;
+    }
+
+    const weather = await getWeather(location.lat, location.lon);
+    const current = weather.current;
+    const daily = weather.daily;
+    const analysis = buildAdvice(current, daily);
+    const [conditionText, conditionIcon] = describeCode(current.weather_code);
+
+    const result = {
+      location: `${location.name}, ${location.country}`,
+      current: {
+        temperature: current.temperature_2m,
+        feels_like: current.apparent_temperature,
+        humidity: current.relative_humidity_2m,
+        wind_speed: current.wind_speed_10m,
+        condition: conditionText,
+        icon: conditionIcon,
+      },
+      tomorrow: {
+        max: analysis.tomorrowMax,
+        min: analysis.tomorrowMin,
+        rain_chance: analysis.tomorrowRainChance,
+      },
+      advice: analysis.advice,
+      checked_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+
+    renderWeather(result);
+    localStorage.setItem(LAST_CITY_KEY, city);
+    return result;
+  } catch (err) {
+    showError('Could not reach the weather service. Check your connection.');
+    return null;
+  } finally {
+    loading.classList.add('hidden');
+  }
+}
+
+function renderWeather(data) {
+  document.getElementById('locationName').textContent = data.location;
+  document.getElementById('tempIcon').textContent = data.current.icon;
+  document.getElementById('tempValue').textContent = `${Math.round(data.current.temperature)}°C`;
+  document.getElementById('conditionText').textContent = data.current.condition;
+  document.getElementById('feelsLike').textContent = `${Math.round(data.current.feels_like)}°C`;
+  document.getElementById('humidity').textContent = `${data.current.humidity}%`;
+  document.getElementById('wind').textContent = `${data.current.wind_speed} km/h`;
+  document.getElementById('checkedAt').textContent = `Checked at ${data.checked_at}`;
+
+  const adviceList = document.getElementById('adviceList');
+  adviceList.innerHTML = '';
+  data.advice.forEach(item => {
+    const div = document.createElement('div');
+    div.className = 'advice-item';
+    div.innerHTML = `<span class="icon">${item.icon}</span><span>${item.text}</span>`;
+    adviceList.appendChild(div);
+  });
+
+  const tomorrowText = document.getElementById('tomorrowText');
+  if (data.tomorrow.max !== null) {
+    tomorrowText.textContent =
+      `High ${Math.round(data.tomorrow.max)}°C / Low ${Math.round(data.tomorrow.min)}°C — ${data.tomorrow.rain_chance}% chance of rain.`;
+  } else {
+    tomorrowText.textContent = 'Forecast unavailable.';
+  }
+
+  weatherCard.classList.remove('hidden');
+}
+
+searchBtn.addEventListener('click', () => {
+  const city = cityInput.value.trim();
+  if (city) fetchAndRenderWeather(city);
+});
+
+cityInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') searchBtn.click();
+});
+
+// ---------- Notifications ----------
+
+function updateNotifyStatus() {
+  if (!('Notification' in window)) {
+    notifyStatus.textContent = 'Not supported on this browser';
+    notifyBtn.disabled = true;
+    return;
+  }
+  if (Notification.permission === 'granted' && localStorage.getItem(NOTIFY_CITY_KEY)) {
+    notifyStatus.textContent = `On for ${localStorage.getItem(NOTIFY_CITY_KEY)}`;
+    notifyBtn.textContent = '🔕 Disable notifications';
+  } else {
+    notifyStatus.textContent = '';
+    notifyBtn.textContent = '🔔 Enable daily notifications';
+  }
+}
+
+async function checkAndNotify() {
+  const city = localStorage.getItem(NOTIFY_CITY_KEY);
+  if (!city || Notification.permission !== 'granted') return;
+
+  const data = await fetchAndRenderWeather(city);
+  if (!data) return;
+
+  const lines = data.advice.map(a => `${a.icon} ${a.text}`).join('\n');
+  new Notification(`Weather in ${data.location}`, {
+    body: `${Math.round(data.current.temperature)}°C, ${data.current.condition}\n${lines}`,
+  });
+}
+
+notifyBtn.addEventListener('click', async () => {
+  if (Notification.permission === 'granted' && localStorage.getItem(NOTIFY_CITY_KEY)) {
+    localStorage.removeItem(NOTIFY_CITY_KEY);
+    updateNotifyStatus();
+    return;
+  }
+
+  const city = cityInput.value.trim() || localStorage.getItem(LAST_CITY_KEY);
+  if (!city) {
+    showError('Search a city first, then enable notifications.');
+    return;
+  }
+
+  const permission = await Notification.requestPermission();
+  if (permission === 'granted') {
+    localStorage.setItem(NOTIFY_CITY_KEY, city);
+    updateNotifyStatus();
+    checkAndNotify();
+  } else {
+    notifyStatus.textContent = 'Permission denied';
+  }
+});
+
+setInterval(checkAndNotify, 60 * 60 * 1000);
+
+window.addEventListener('load', () => {
+  updateNotifyStatus();
+  const lastCity = localStorage.getItem(LAST_CITY_KEY);
+  if (lastCity) {
+    cityInput.value = lastCity;
+    fetchAndRenderWeather(lastCity);
+  }
+  if (localStorage.getItem(NOTIFY_CITY_KEY) && Notification.permission === 'granted') {
+    checkAndNotify();
+  }
+});
+</script>
+</body>
+</html>
